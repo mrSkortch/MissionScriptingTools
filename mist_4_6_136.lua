@@ -35,7 +35,7 @@ mist = {}
 -- don't change these
 mist.majorVersion = 4
 mist.minorVersion = 6
-mist.build = 135
+mist.build = 136
 
 -- forward declaration of log shorthand
 local log
@@ -980,7 +980,7 @@ do -- the main scope
 	end
 
 	local function dbUpdate(event, oType, origGroupName)
-		--dbLog:info('dbUpdate: $1', event)
+		--dbLog:warn('dbUpdate: $1', event)
 		local newTable = {}
 		local objType = oType
 		newTable.startTime =	0
@@ -1284,8 +1284,8 @@ do -- the main scope
 	
 	local function writeDBTables(newEntry)
 		local ldeepCopy = mist.utils.deepCopy
-		local newTable = newEntry.data
-		--dbLog:info(newTable)
+		local newTable = newEntry.data or {}
+		--dbLog:warn(newEntry)
 		
 		local state = 0
 		if not newTable.name then
@@ -1431,7 +1431,7 @@ do -- the main scope
 		
 		local tbl = dbUpdate(object)
 		if tbl then
-			local res = writeDBTables(tbl)
+			local res = writeDBTables({data = tbl})
 			if not res then
 				log:warn("Failed to force add to DBs: $1", object)
 			end
@@ -1472,14 +1472,19 @@ do -- the main scope
 	end
 	
 	local function delayedSpawnedGroup(event)
+		--log:warn(event.initiator:getName())
 		local g =  Unit.getGroup(event.initiator)
-		if g and event.initiator:getPlayerName() ~= "" and not mist.DBs.MEunitsByName[event.initiator:getName()] then
-		--	log:info(Unit.getGroup(event.initiator):getName())
-			local gName = g:getName()
-			if not tempSpawnedGroups[gName] then
-				--log:warn('addedTo tempSpawnedGroups: $1', gName)
-				tempSpawnedGroups[gName] = {type = 'group', gp = g}
-				tempSpawnGroupsCounter = tempSpawnGroupsCounter + 1
+		if g then
+			if event.initiator:getPlayerName() ~= "" and not mist.DBs.MEunitsByName[event.initiator:getName()] then
+			--	log:info(Unit.getGroup(event.initiator):getName())
+				local gName = g:getName()
+				if not tempSpawnedGroups[gName] then
+					--log:warn('addedTo tempSpawnedGroups: $1', gName)
+					tempSpawnedGroups[gName] = {type = 'group', gp = g}
+					tempSpawnGroupsCounter = tempSpawnGroupsCounter + 1
+				end
+			else
+				--log:warn('Group not accessible by unit in event handler. This is a DCS bug')
 			end
 		else
 			log:error('Group not accessible by unit in event handler. This is a DCS bug')
@@ -1494,9 +1499,9 @@ do -- the main scope
 				--log:info('Object is a Unit')
 				timer.scheduleFunction(delayedSpawnedGroup, event, event.time + 1.1)
 			elseif Object.getCategory(event.initiator) == 3 or Object.getCategory(event.initiator) == 6 then
-				--log:info('staticSpawnEvent')
-				--log:info(event)
-				--log:info(event.initiator:getTypeName())
+				--log:warn('staticSpawnEvent')
+				--log:warn(event)
+				--log:warn(event.initiator:getTypeName())
 				--table.insert(tempSpawnedUnits,(event.initiator))
 					-------
 					-- New functionality below. 
@@ -1505,6 +1510,8 @@ do -- the main scope
 					--log:info('Object is Static')
 				tempSpawnedGroups[StaticObject.getName(event.initiator)] = {type = 'static'}
 				tempSpawnGroupsCounter = tempSpawnGroupsCounter + 1
+			else
+				log:warn("birthEvent of unexpected category: $1", event.initiator:getName())
 			end
 				
 			
@@ -7782,7 +7789,7 @@ do
 	
 	local mId = 1000
     
-    local tNames = {'line', 'circle','rect', 'arrow', 'text', 'quad', 'freeform'}
+    local tNames = {'line', 'circle','rect', 'arrow', 'text', 'quad', 'freeform', [0] = "panel"}
     local tLines = {[0] = 'no line', [1] = 'solid', [2] = 'dashed',[3] = 'dotted', [4] = 'dot dash' ,[5] = 'long dash', [6] = 'two dash'}
     local coas = {[-1] = 'all', [0] = 'neutral', [1] = 'red', [2] = 'blue'}
     
@@ -9383,7 +9390,8 @@ do -- group tasks scope
 	
 	function mist.lineSimplify(points, dist)
 		local exludeDist = dist or 5000
-		local exclude = {}
+		local exclude = {[1] = true, [#points] = true}
+		local rtn = {}
 		local function  DouglasPeucker(pointList, epsilon)
 			local sp = pointList[1]
 			local dp = pointList[2]
@@ -9409,15 +9417,16 @@ do -- group tasks scope
 		DouglasPeucker({1, #points}, exludeDist)
 		local simp = {}
 		for i = 1, #points do
-			if not exclude[i] then
+			if exclude[i] then
 				table.insert(simp, points[i])
+				table.insert(rtn, i)
 				--if #simp-1 > 0 then
 					--mist.marker.add({mType = "arrow", color = {0, 0, 1}, lineType = 1, points = {simp[#simp], simp[#simp-1]}})
 				--end
 			end
 		end
 		--log:echo("$1 : $2", #points, #simp)
-		return simp
+		return simp, rtn
 	end
 
 end
